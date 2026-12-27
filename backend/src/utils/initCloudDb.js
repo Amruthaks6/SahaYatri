@@ -11,6 +11,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
+import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
@@ -32,12 +34,110 @@ async function addColumnIfMissing(conn, dbName, table, column, definition) {
   }
 }
 
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+function promptText(rl, question, defaultValue = '') {
+  return new Promise((resolve) => {
+    rl.question(question, (answer) => {
+      const trimmed = answer.trim();
+      resolve(trimmed || defaultValue);
+    });
+  });
+}
+
+function promptHidden(question) {
+  return new Promise((resolve, reject) => {
+    let muted = false;
+    const mutableStdout = new Writable({
+      write(chunk, encoding, callback) {
+        if (!muted) {
+          process.stdout.write(chunk, encoding);
+        }
+        callback();
+      },
+    });
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: mutableStdout,
+      terminal: true,
+    });
+    rl.on('SIGINT', () => {
+      rl.close();
+      process.stdout.write('\n');
+      reject(new Error('Aborted by user.'));
+    });
+    muted = false;
+    rl.question(question, (answer) => {
+      rl.close();
+      process.stdout.write('\n');
+      resolve(answer);
+    });
+    muted = true;
+  });
+}
+
+async function promptCloudCredentials() {
+  console.log('\n=== SahaYatri TiDB Cloud Database Initializer ===');
+  console.log('Enter your TiDB Cloud credentials (stay in memory for this run only).\n');
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+
+  rl.on('SIGINT', () => {
+    rl.close();
+    process.stdout.write('\n');
+    process.exit(1);
+  });
+
+  let host;
+  let port;
+  let user;
+  let database;
+  try {
+    host = await promptText(rl, 'TiDB Host (e.g. gateway01.ap-northeast-1.prod.aws.tidbcloud.com): ');
+    if (!host || LOCAL_HOSTS.has(host.toLowerCase())) {
+      throw new Error('Safety guard: Refusing to run initCloudDb against localhost or an empty host.');
+    }
+
+    const portInput = await promptText(rl, 'Port [4000]: ', '4000');
+    port = Number(portInput);
+    if (!Number.isInteger(port) || port <= 0) {
+      throw new Error('Invalid port number.');
+    }
+
+    user = await promptText(rl, 'TiDB Username: ');
+    if (!user) {
+      throw new Error('TiDB Username is required.');
+    }
+
+    database = await promptText(rl, 'Database Name [test]: ', 'test');
+  } finally {
+    rl.close();
+  }
+
+  const password = await promptHidden('TiDB Password (hidden): ');
+  if (!password) {
+    throw new Error('TiDB Password is required.');
+  }
+
+  const tlsParam = host.includes('tidbcloud.com') ? '?ssl-mode=REQUIRED' : '';
+  return `mysql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(database)}${tlsParam}`;
+}
+
 async function run() {
-  const connectionUrl = process.env.DATABASE_URL || process.env.MYSQL_URL;
-  if (!connectionUrl && (!process.env.DB_HOST || ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST))) {
-    throw new Error(
-      'Safety guard: DATABASE_URL (or a non-local DB_HOST) must be set. Local MySQL will not be modified.'
-    );
+  let connectionUrl = process.env.DATABASE_URL || process.env.MYSQL_URL;
+  const hasNonLocalEnvHost =
+    Boolean(process.env.DB_HOST) && !LOCAL_HOSTS.has(process.env.DB_HOST.toLowerCase());
+
+  if (!connectionUrl && !hasNonLocalEnvHost) {
+    if (!process.stdin.isTTY) {
+      throw new Error(
+        'Safety guard: DATABASE_URL (or a non-local DB_HOST) must be set. Local MySQL will not be modified.'
+      );
+    }
+    connectionUrl = await promptCloudCredentials();
   }
 
   let host;
@@ -50,7 +150,7 @@ async function run() {
   if (connectionUrl) {
     const parsed = new URL(connectionUrl);
     host = parsed.hostname;
-    if (['127.0.0.1', 'localhost'].includes(host)) {
+    if (LOCAL_HOSTS.has(host.toLowerCase())) {
       throw new Error('Safety guard: Refusing to run initCloudDb against localhost.');
     }
     port = Number(parsed.port || 4000);

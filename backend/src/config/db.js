@@ -21,6 +21,14 @@ function resolveSsl(host, searchParams) {
 
 function buildPoolConfig() {
   const connectionUrl = process.env.DATABASE_URL || process.env.MYSQL_URL;
+  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const poolDefaults = {
+    waitForConnections: true,
+    connectionLimit: isServerless ? 3 : 10,
+    queueLimit: 0,
+    enableKeepAlive: true,
+    connectTimeout: 10000,
+  };
 
   if (connectionUrl) {
     const parsed = new URL(connectionUrl);
@@ -32,9 +40,7 @@ function buildPoolConfig() {
       password: decodeURIComponent(parsed.password),
       database: parsed.pathname.replace(/^\//, '') || 'sahayatri_db',
       ...(ssl ? { ssl } : {}),
-      waitForConnections: true,
-      connectionLimit: 10,
-      queueLimit: 0,
+      ...poolDefaults,
     };
   }
 
@@ -47,9 +53,7 @@ function buildPoolConfig() {
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'sahayatri_db',
     ...(ssl ? { ssl } : {}),
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
+    ...poolDefaults,
   };
 }
 

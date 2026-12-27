@@ -21,10 +21,15 @@ dotenv.config();
 
 const app = express();
 
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+const allowedOrigins = [
+  ...(process.env.CLIENT_URL || 'http://localhost:5173')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  'https://sahaya3.netlify.app',
+  process.env.URL,
+  process.env.DEPLOY_PRIME_URL,
+].filter(Boolean);
 
 app.use(helmet());
 app.use(
