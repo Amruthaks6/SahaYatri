@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
+import pool from './config/db.js';
 
 import authRoutes from './routes/auth.js';
 import cityRoutes from './routes/cities.js';
@@ -20,17 +21,37 @@ dotenv.config();
 
 const app = express();
 
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
   })
 );
 app.use(express.json());
 
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'SAHAYATRI API' });
+app.get('/api/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    return res.json({ status: 'ok', service: 'SahaYatri API', database: 'connected' });
+  } catch (err) {
+    return res.status(503).json({
+      status: 'degraded',
+      service: 'SahaYatri API',
+      database: 'disconnected',
+      error: err.code || err.message,
+    });
+  }
 });
 
 app.use('/api/auth', authRoutes);

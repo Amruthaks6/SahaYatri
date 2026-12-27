@@ -20,9 +20,12 @@ test.after(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-test('GET /api/health returns 200 OK', async () => {
+test('GET /api/health returns 200 OK', async (t) => {
+  t.mock.method(pool, 'query', async () => [[{ 1: 1 }]]);
   const res = await fetch(`${baseUrl}/api/health`);
   assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.database, 'connected');
 });
 
 test('POST /api/auth/register and login work with bcrypt & JWT', async (t) => {

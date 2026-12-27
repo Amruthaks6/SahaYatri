@@ -27,6 +27,13 @@ export async function apiFetch(endpoint, options = {}) {
     ? await response.json()
     : await response.text();
 
+  if (response.ok && !contentType.includes('application/json')) {
+    throw new ApiError(
+      'Backend API is not connected (received HTML instead of JSON). Configure VITE_API_URL to your deployed backend URL.',
+      502
+    );
+  }
+
   if (!response.ok) {
     const message =
       typeof data === 'object' && data?.error
